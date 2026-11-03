@@ -2446,6 +2446,7 @@ function RecetaForm({ paciente, receta, onClose, onSaved }) {
         // esa persona actualiza su especialidad), igual que patientName.
         if (window.__esColaborador && window.__perfilColaborador && window.__perfilColaborador.nombre) {
           payload.medicoNombre = window.__perfilColaborador.nombre;
+          payload.medicoTitulo = window.__perfilColaborador.titulo || "";
           payload.medicoEspecialidad = window.__perfilColaborador.especialidad || "";
         }
         await crearDoc("recetas", payload);
@@ -2527,10 +2528,15 @@ function RecetaForm({ paciente, receta, onClose, onSaved }) {
 }
 
 // Si la receta la firmó un/a colaborador/a (ver RecetaForm), se muestra SU
-// nombre/especialidad en vez de los del/de la dueño/a del consultorio.
+// nombre/título/especialidad en vez de los del/de la dueño/a del
+// consultorio. El nombre va con el título (Dr./Dra.) antepuesto si se
+// configuró uno.
 function medicoDeReceta(r, config) {
-  if (r.medicoNombre) return { nombre: r.medicoNombre, especialidad: r.medicoEspecialidad || "" };
-  return { nombre: config.nombreMedico || "", especialidad: config.especialidad || "" };
+  const { titulo, nombreBase, especialidad } = r.medicoNombre
+    ? { titulo: r.medicoTitulo || "", nombreBase: r.medicoNombre, especialidad: r.medicoEspecialidad || "" }
+    : { titulo: config.titulo || "", nombreBase: config.nombreMedico || "", especialidad: config.especialidad || "" };
+  const nombre = nombreBase ? `${titulo ? titulo + " " : ""}${nombreBase}` : "";
+  return { nombre, especialidad };
 }
 
 function construirTextoReceta(r, config) {
@@ -3414,6 +3420,7 @@ function PapeleraView({ onClose }) {
 function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColaboradorActualizado, user, oscuro, setOscuro, onLogout }) {
   const [nombreConsultorio, setNombreConsultorio] = React.useState(config.nombreConsultorio || "");
   const [nombreMedico, setNombreMedico] = React.useState(config.nombreMedico || "");
+  const [tituloMedico, setTituloMedico] = React.useState(config.titulo || "Dr.");
   const [especialidad, setEspecialidad] = React.useState(config.especialidad || "");
   const [telefono, setTelefono] = React.useState(config.telefono || "");
   const [direccion, setDireccion] = React.useState(config.direccion || "");
@@ -3427,6 +3434,7 @@ function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColabora
   const [fotoColaborador, setFotoColaborador] = React.useState((perfilColaborador && perfilColaborador.foto) || "");
   const [subiendoFotoColaborador, setSubiendoFotoColaborador] = React.useState(false);
   const [archivoFotoColaboradorParaAjustar, setArchivoFotoColaboradorParaAjustar] = React.useState(null);
+  const [tituloColaborador, setTituloColaborador] = React.useState((perfilColaborador && perfilColaborador.titulo) || "Dr.");
   const [especialidadColaborador, setEspecialidadColaborador] = React.useState((perfilColaborador && perfilColaborador.especialidad) || "");
   const [guardandoEspecialidadColaborador, setGuardandoEspecialidadColaborador] = React.useState(false);
   const [mostrarPapelera, setMostrarPapelera] = React.useState(false);
@@ -3446,20 +3454,22 @@ function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColabora
   React.useEffect(() => {
     setNombreConsultorio(config.nombreConsultorio || "");
     setNombreMedico(config.nombreMedico || "");
+    setTituloMedico(config.titulo || "Dr.");
     setEspecialidad(config.especialidad || "");
     setTelefono(config.telefono || "");
     setDireccion(config.direccion || "");
     setLogoUrl(config.logoUrl || "");
     setFotoMedico(config.fotoMedico || "");
-  }, [config.nombreConsultorio, config.nombreMedico, config.especialidad, config.telefono, config.direccion, config.logoUrl, config.fotoMedico]);
+  }, [config.nombreConsultorio, config.nombreMedico, config.titulo, config.especialidad, config.telefono, config.direccion, config.logoUrl, config.fotoMedico]);
 
   React.useEffect(() => {
     setFotoColaborador((perfilColaborador && perfilColaborador.foto) || "");
   }, [perfilColaborador && perfilColaborador.foto]);
 
   React.useEffect(() => {
+    setTituloColaborador((perfilColaborador && perfilColaborador.titulo) || "Dr.");
     setEspecialidadColaborador((perfilColaborador && perfilColaborador.especialidad) || "");
-  }, [perfilColaborador && perfilColaborador.especialidad]);
+  }, [perfilColaborador && perfilColaborador.titulo, perfilColaborador && perfilColaborador.especialidad]);
 
   async function guardarPerfil(e) {
     e.preventDefault();
@@ -3468,7 +3478,7 @@ function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColabora
     try {
       await withTimeout(
         db.collection("users").doc(window.__dataOwnerUid).collection("data").doc("config").set(
-          { nombreConsultorio, nombreMedico, especialidad, telefono, direccion, logoUrl, fotoMedico },
+          { nombreConsultorio, nombreMedico, titulo: tituloMedico, especialidad, telefono, direccion, logoUrl, fotoMedico },
           { merge: true }
         )
       );
@@ -3574,28 +3584,23 @@ function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColabora
     setSubiendoFotoColaborador(false);
   }
 
-  // La especialidad del/de la colaborador/a (ej. "Pediatría") se usa para
-  // firmar las recetas que él/ella cree, en vez de la especialidad del/de
-  // la dueño/a del consultorio (ver RecetaForm y construirTextoReceta /
-  // imprimirReceta) — útil cuando el equipo tiene médicos/as de distintas
-  // especialidades.
+  // El título (Dr./Dra.) y la especialidad del/de la colaborador/a (ej.
+  // "Pediatría") se usan para firmar las recetas que él/ella cree, en vez
+  // de los del/de la dueño/a del consultorio (ver RecetaForm y
+  // construirTextoReceta/imprimirReceta) — útil cuando el equipo tiene
+  // médicos/as de distintas especialidades.
   async function guardarEspecialidadColaborador(e) {
     e.preventDefault();
     setGuardandoEspecialidadColaborador(true);
     try {
+      const campos = { titulo: tituloColaborador, especialidad: especialidadColaborador.trim() };
       await withTimeout(
-        db.collection("users").doc(user.uid).collection("meta").doc("perfil").set(
-          { especialidad: especialidadColaborador.trim() },
-          { merge: true }
-        )
+        db.collection("users").doc(user.uid).collection("meta").doc("perfil").set(campos, { merge: true })
       );
       await withTimeout(
-        db.collection("users").doc(window.__dataOwnerUid).collection("colaboradores").doc(user.uid).set(
-          { especialidad: especialidadColaborador.trim() },
-          { merge: true }
-        )
+        db.collection("users").doc(window.__dataOwnerUid).collection("colaboradores").doc(user.uid).set(campos, { merge: true })
       );
-      if (onPerfilColaboradorActualizado) onPerfilColaboradorActualizado({ especialidad: especialidadColaborador.trim() });
+      if (onPerfilColaboradorActualizado) onPerfilColaboradorActualizado(campos);
     } catch (err) {
       alert(err.message);
     }
@@ -3718,9 +3723,19 @@ function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColabora
             <AjustarFotoModal file={archivoFotoColaboradorParaAjustar} redondo onCancelar={() => setArchivoFotoColaboradorParaAjustar(null)} onListo={subirFotoColaboradorAjustada} />
           )}
           <form onSubmit={guardarEspecialidadColaborador} className="mt-4 pt-4 border-t border-line dark:border-white/10">
-            <Field label="Tu especialidad (aparece en las recetas que firmes)">
-              <TextInput value={especialidadColaborador} onChange={(e) => setEspecialidadColaborador(e.target.value)} placeholder="Ej. Pediatría" />
-            </Field>
+            <p className="text-xs text-muted mb-2">Esto aparece junto a tu nombre en las recetas que firmes.</p>
+            <div className="grid sm:grid-cols-2 gap-x-4">
+              <Field label="Título">
+                <Select value={tituloColaborador} onChange={(e) => setTituloColaborador(e.target.value)}>
+                  <option value="Dr.">Dr.</option>
+                  <option value="Dra.">Dra.</option>
+                  <option value="">Sin título</option>
+                </Select>
+              </Field>
+              <Field label="Especialidad">
+                <TextInput value={especialidadColaborador} onChange={(e) => setEspecialidadColaborador(e.target.value)} placeholder="Ej. Pediatría" />
+              </Field>
+            </div>
             <PrimaryButton type="submit" disabled={guardandoEspecialidadColaborador}>
               {guardandoEspecialidadColaborador ? "Guardando…" : "Guardar"}
             </PrimaryButton>
@@ -3765,7 +3780,16 @@ function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColabora
           <form onSubmit={guardarPerfil}>
             <div className="grid sm:grid-cols-2 gap-x-4">
               <Field label="Nombre del consultorio"><TextInput value={nombreConsultorio} onChange={(e) => setNombreConsultorio(e.target.value)} /></Field>
-              <Field label="Tu nombre"><TextInput value={nombreMedico} onChange={(e) => setNombreMedico(e.target.value)} /></Field>
+              <Field label="Tu nombre">
+                <div className="flex gap-2">
+                  <Select className="!w-28 shrink-0" value={tituloMedico} onChange={(e) => setTituloMedico(e.target.value)}>
+                    <option value="Dr.">Dr.</option>
+                    <option value="Dra.">Dra.</option>
+                    <option value="">Sin título</option>
+                  </Select>
+                  <TextInput value={nombreMedico} onChange={(e) => setNombreMedico(e.target.value)} />
+                </div>
+              </Field>
               <Field label="Especialidad"><TextInput value={especialidad} onChange={(e) => setEspecialidad(e.target.value)} /></Field>
               <Field label="Teléfono"><TextInput value={telefono} onChange={(e) => setTelefono(e.target.value)} /></Field>
             </div>

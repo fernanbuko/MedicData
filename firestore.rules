@@ -20,14 +20,14 @@ service cloud.firestore {
         allow create: if request.auth != null && request.auth.uid == colabId;
         // El/la dueño/a puede cambiar cualquier campo (por ejemplo, las
         // secciones que ve cada colaborador/a). El/la propio/a colaborador/a
-        // solo puede actualizar SU foto de perfil, su especialidad (para
-        // firmar las recetas que cree, ver RecetaForm) y su última
-        // conexión — nunca su nombre, correo o las secciones que tiene
-        // habilitadas, eso lo controla el/la dueño/a.
+        // solo puede actualizar SU foto de perfil, su título (Dr./Dra.), su
+        // especialidad (para firmar las recetas que cree, ver RecetaForm) y
+        // su última conexión — nunca su nombre, correo o las secciones que
+        // tiene habilitadas, eso lo controla el/la dueño/a.
         allow update: if request.auth != null && (
           request.auth.uid == ownerUid ||
           (request.auth.uid == colabId &&
-           request.resource.data.diff(resource.data).affectedKeys().hasOnly(["foto", "especialidad", "ultimaConexion"]))
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(["foto", "titulo", "especialidad", "ultimaConexion"]))
         );
         // Además del/de la dueño/a, un/a colaborador/a puede borrar SU
         // PROPIA fila para salir del equipo (ver "Eliminar cuenta" en
