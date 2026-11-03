@@ -2050,6 +2050,7 @@ function PatientDetail({ patientId, onVolver, config }) {
   const [tab, setTab] = React.useState("historia");
   const [mostrarEditar, setMostrarEditar] = React.useState(false);
   const [mostrarConsulta, setMostrarConsulta] = React.useState(false);
+  const [consultaEditando, setConsultaEditando] = React.useState(null);
   const [eliminando, setEliminando] = React.useState(false);
 
   if (!paciente) return <Spinner label="Cargando paciente…" />;
@@ -2133,7 +2134,7 @@ function PatientDetail({ patientId, onVolver, config }) {
             <EmptyState icon="📄" title="Sin consultas registradas" />
           ) : (
             <div className="space-y-3">
-              {consultas.map((c) => <ConsultaCard key={c.id} consulta={c} />)}
+              {consultas.map((c) => <ConsultaCard key={c.id} consulta={c} onEditar={() => setConsultaEditando(c)} />)}
             </div>
           )}
         </div>
@@ -2145,6 +2146,14 @@ function PatientDetail({ patientId, onVolver, config }) {
 
       {mostrarEditar && <PatientForm paciente={paciente} onClose={() => setMostrarEditar(false)} onSaved={() => setMostrarEditar(false)} />}
       {mostrarConsulta && <ConsultaForm paciente={paciente} onClose={() => setMostrarConsulta(false)} onSaved={() => setMostrarConsulta(false)} />}
+      {consultaEditando && (
+        <ConsultaForm
+          paciente={paciente}
+          consulta={consultaEditando}
+          onClose={() => setConsultaEditando(null)}
+          onSaved={() => setConsultaEditando(null)}
+        />
+      )}
     </div>
   );
 }
@@ -2152,25 +2161,26 @@ function PatientDetail({ patientId, onVolver, config }) {
 // Consultas: cada visita queda registrada con signos vitales, motivo,
 // examen físico, diagnóstico, plan y próximo control.
 // -----------------------------------------------------------------------
-function ConsultaForm({ paciente, citaId, onClose, onSaved }) {
+function ConsultaForm({ paciente, citaId, consulta, onClose, onSaved }) {
   usarNavegacionAtras(true, onClose);
+  const editando = !!(consulta && consulta.id);
   const [data, setData] = React.useState({
-    fecha: hoyISO(),
-    hora: new Date().toTimeString().slice(0, 5),
-    motivoConsulta: "",
-    sintomas: "",
-    presionArterial: "",
-    frecuenciaCardiaca: "",
-    frecuenciaRespiratoria: "",
-    temperatura: "",
-    saturacionO2: "",
-    peso: "",
-    talla: "",
-    examenFisico: "",
-    diagnostico: "",
-    plan: "",
-    indicaciones: "",
-    proximoControl: "",
+    fecha: consulta ? consulta.fecha : hoyISO(),
+    hora: consulta ? consulta.hora : new Date().toTimeString().slice(0, 5),
+    motivoConsulta: consulta ? consulta.motivoConsulta || "" : "",
+    sintomas: consulta ? consulta.sintomas || "" : "",
+    presionArterial: consulta ? consulta.presionArterial || "" : "",
+    frecuenciaCardiaca: consulta ? consulta.frecuenciaCardiaca || "" : "",
+    frecuenciaRespiratoria: consulta ? consulta.frecuenciaRespiratoria || "" : "",
+    temperatura: consulta ? consulta.temperatura || "" : "",
+    saturacionO2: consulta ? consulta.saturacionO2 || "" : "",
+    peso: consulta ? consulta.peso || "" : "",
+    talla: consulta ? consulta.talla || "" : "",
+    examenFisico: consulta ? consulta.examenFisico || "" : "",
+    diagnostico: consulta ? consulta.diagnostico || "" : "",
+    plan: consulta ? consulta.plan || "" : "",
+    indicaciones: consulta ? consulta.indicaciones || "" : "",
+    proximoControl: consulta ? consulta.proximoControl || "" : "",
   });
   const [guardando, setGuardando] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -2186,13 +2196,17 @@ function ConsultaForm({ paciente, citaId, onClose, onSaved }) {
     setGuardando(true);
     setError("");
     try {
-      await crearDoc("consultas", {
-        ...data,
-        patientId: paciente.id,
-        patientName: paciente.nombre,
-      });
-      if (citaId) {
-        await actualizarDoc("citas", citaId, { estado: "atendida" });
+      if (editando) {
+        await actualizarDoc("consultas", consulta.id, { ...data });
+      } else {
+        await crearDoc("consultas", {
+          ...data,
+          patientId: paciente.id,
+          patientName: paciente.nombre,
+        });
+        if (citaId) {
+          await actualizarDoc("citas", citaId, { estado: "atendida" });
+        }
       }
       onSaved();
     } catch (err) {
@@ -2202,7 +2216,7 @@ function ConsultaForm({ paciente, citaId, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={`Nueva consulta — ${paciente.nombre}`} onClose={onClose} wide>
+    <Modal title={editando ? `Editar consulta — ${paciente.nombre}` : `Nueva consulta — ${paciente.nombre}`} onClose={onClose} wide>
       <form onSubmit={guardar}>
         <div className="grid sm:grid-cols-2 gap-x-4">
           <Field label="Fecha"><TextInput type="date" required value={data.fecha} onChange={set("fecha")} /></Field>
@@ -2236,7 +2250,7 @@ function ConsultaForm({ paciente, citaId, onClose, onSaved }) {
         {error && <p className="text-warn text-sm mb-3">{error}</p>}
         <div className="flex gap-2 justify-end mt-2">
           <SecondaryButton onClick={onClose}>Cancelar</SecondaryButton>
-          <PrimaryButton type="submit" disabled={guardando}>{guardando ? "Guardando…" : "Guardar consulta"}</PrimaryButton>
+          <PrimaryButton type="submit" disabled={guardando}>{guardando ? "Guardando…" : editando ? "Guardar cambios" : "Guardar consulta"}</PrimaryButton>
         </div>
       </form>
     </Modal>
@@ -2251,7 +2265,7 @@ async function eliminarConsulta(consulta) {
   await marcarEliminado("consultas", consulta.id);
 }
 
-function ConsultaCard({ consulta }) {
+function ConsultaCard({ consulta, onEditar }) {
   const [abierta, setAbierta] = React.useState(false);
   const imc = calcularIMC(consulta.peso, consulta.talla);
   return (
@@ -2264,7 +2278,10 @@ function ConsultaCard({ consulta }) {
           </div>
           <span className="text-faint shrink-0">{abierta ? "−" : "+"}</span>
         </button>
-        <SecondaryButton className="!px-2.5 !py-1.5 !text-xs !text-warn shrink-0" onClick={() => eliminarConsulta(consulta)}>Eliminar</SecondaryButton>
+        <div className="flex gap-2 shrink-0">
+          <SecondaryButton className="!px-2.5 !py-1.5 !text-xs" onClick={() => onEditar()}>Editar</SecondaryButton>
+          <SecondaryButton className="!px-2.5 !py-1.5 !text-xs !text-warn" onClick={() => eliminarConsulta(consulta)}>Eliminar</SecondaryButton>
+        </div>
       </div>
       {abierta && (
         <div className="mt-3 pt-3 border-t border-line dark:border-white/10 text-sm space-y-2">
