@@ -1221,6 +1221,8 @@ function useDataOwner(user, versionOnboarding) {
     if (!user) {
       setEstado({ cargando: false, ownerUid: null, esColaborador: false, perfilColaborador: null, necesitaOnboarding: false });
       window.__dataOwnerUid = null;
+      window.__esColaborador = false;
+      window.__perfilColaborador = null;
       return;
     }
     let cancelado = false;
@@ -1231,6 +1233,13 @@ function useDataOwner(user, versionOnboarding) {
         if (metaDoc.exists && metaDoc.data().duenoUid) {
           const ownerUid = metaDoc.data().duenoUid;
           window.__dataOwnerUid = ownerUid;
+          // Se guardan también en window (igual que window.__dataOwnerUid):
+          // crearDoc("recetas", ...) necesita saber, sin tener que recibir
+          // props a través de varias capas de componentes, si quien crea la
+          // receta es un/a colaborador/a y con qué nombre/especialidad
+          // firmarla (ver RecetaForm más abajo).
+          window.__esColaborador = true;
+          window.__perfilColaborador = metaDoc.data();
           setEstado({ cargando: false, ownerUid, esColaborador: true, perfilColaborador: metaDoc.data(), necesitaOnboarding: false });
           return;
         }
@@ -1244,14 +1253,20 @@ function useDataOwner(user, versionOnboarding) {
         if (cancelado) return;
         if (!configDoc.exists) {
           window.__dataOwnerUid = null;
+          window.__esColaborador = false;
+          window.__perfilColaborador = null;
           setEstado({ cargando: false, ownerUid: null, esColaborador: false, perfilColaborador: null, necesitaOnboarding: true });
           return;
         }
         window.__dataOwnerUid = user.uid;
+        window.__esColaborador = false;
+        window.__perfilColaborador = null;
         setEstado({ cargando: false, ownerUid: user.uid, esColaborador: false, perfilColaborador: null, necesitaOnboarding: false });
       } catch (e) {
         console.error("Error resolviendo dueño de los datos:", e);
         window.__dataOwnerUid = user.uid;
+        window.__esColaborador = false;
+        window.__perfilColaborador = null;
         setEstado({ cargando: false, ownerUid: user.uid, esColaborador: false, perfilColaborador: null, necesitaOnboarding: false });
       }
     })();
@@ -2423,6 +2438,16 @@ function RecetaForm({ paciente, receta, onClose, onSaved }) {
         // edición queda confirmada.
         (receta.fotos || []).filter((url) => !urlsFinales.includes(url)).forEach((url) => marcarCloudinaryParaBorrar(url));
       } else {
+        // Si quien crea la receta es un/a colaborador/a, queda firmada con
+        // SU nombre/especialidad (ver "Mi perfil" en Configuración) en vez
+        // del nombre del/de la dueño/a del consultorio — ver
+        // construirTextoReceta/imprimirReceta más abajo. Se guarda como una
+        // copia fija al momento de crear la receta (no cambia si después
+        // esa persona actualiza su especialidad), igual que patientName.
+        if (window.__esColaborador && window.__perfilColaborador && window.__perfilColaborador.nombre) {
+          payload.medicoNombre = window.__perfilColaborador.nombre;
+          payload.medicoEspecialidad = window.__perfilColaborador.especialidad || "";
+        }
         await crearDoc("recetas", payload);
       }
       onSaved();
@@ -2501,10 +2526,18 @@ function RecetaForm({ paciente, receta, onClose, onSaved }) {
   );
 }
 
+// Si la receta la firmó un/a colaborador/a (ver RecetaForm), se muestra SU
+// nombre/especialidad en vez de los del/de la dueño/a del consultorio.
+function medicoDeReceta(r, config) {
+  if (r.medicoNombre) return { nombre: r.medicoNombre, especialidad: r.medicoEspecialidad || "" };
+  return { nombre: config.nombreMedico || "", especialidad: config.especialidad || "" };
+}
+
 function construirTextoReceta(r, config) {
+  const medico = medicoDeReceta(r, config);
   const lineas = [];
   lineas.push(config.nombreConsultorio || "Consultorio médico");
-  if (config.nombreMedico) lineas.push(config.nombreMedico + (config.especialidad ? ` · ${config.especialidad}` : ""));
+  if (medico.nombre) lineas.push(medico.nombre + (medico.especialidad ? ` · ${medico.especialidad}` : ""));
   lineas.push("");
   lineas.push(`Paciente: ${r.patientName}`);
   lineas.push(`Fecha: ${formatFecha(r.fecha)}`);
@@ -2537,6 +2570,7 @@ function compartirReceta(r, config) {
 }
 
 function imprimirReceta(r, config) {
+  const medico = medicoDeReceta(r, config);
   const win = window.open("", "_blank");
   const filas = r.medicamentos
     .map(
@@ -2558,7 +2592,7 @@ function imprimirReceta(r, config) {
     th{text-align:left;padding:6px;border-bottom:2px solid #1F3A5F;font-size:12px;text-transform:uppercase;color:#666}</style>
     </head><body>
       <h1>${esc(config.nombreConsultorio || "Consultorio médico")}</h1>
-      <p style="color:#666">${esc(config.nombreMedico || "")} ${config.especialidad ? "· " + esc(config.especialidad) : ""}</p>
+      <p style="color:#666">${esc(medico.nombre)} ${medico.especialidad ? "· " + esc(medico.especialidad) : ""}</p>
       <hr>
       <p><strong>Paciente:</strong> ${esc(r.patientName)} &nbsp;&nbsp; <strong>Fecha:</strong> ${esc(formatFecha(r.fecha))}</p>
       ${r.diagnostico ? `<p><strong>Diagnóstico:</strong> ${esc(r.diagnostico)}</p>` : ""}
@@ -3377,7 +3411,7 @@ function PapeleraView({ onClose }) {
   );
 }
 
-function ConfigView({ config, esColaborador, perfilColaborador, onFotoColaboradorActualizada, user, oscuro, setOscuro, onLogout }) {
+function ConfigView({ config, esColaborador, perfilColaborador, onPerfilColaboradorActualizado, user, oscuro, setOscuro, onLogout }) {
   const [nombreConsultorio, setNombreConsultorio] = React.useState(config.nombreConsultorio || "");
   const [nombreMedico, setNombreMedico] = React.useState(config.nombreMedico || "");
   const [especialidad, setEspecialidad] = React.useState(config.especialidad || "");
@@ -3393,6 +3427,8 @@ function ConfigView({ config, esColaborador, perfilColaborador, onFotoColaborado
   const [fotoColaborador, setFotoColaborador] = React.useState((perfilColaborador && perfilColaborador.foto) || "");
   const [subiendoFotoColaborador, setSubiendoFotoColaborador] = React.useState(false);
   const [archivoFotoColaboradorParaAjustar, setArchivoFotoColaboradorParaAjustar] = React.useState(null);
+  const [especialidadColaborador, setEspecialidadColaborador] = React.useState((perfilColaborador && perfilColaborador.especialidad) || "");
+  const [guardandoEspecialidadColaborador, setGuardandoEspecialidadColaborador] = React.useState(false);
   const [mostrarPapelera, setMostrarPapelera] = React.useState(false);
   const [guardando, setGuardando] = React.useState(false);
   const [guardado, setGuardado] = React.useState(false);
@@ -3420,6 +3456,10 @@ function ConfigView({ config, esColaborador, perfilColaborador, onFotoColaborado
   React.useEffect(() => {
     setFotoColaborador((perfilColaborador && perfilColaborador.foto) || "");
   }, [perfilColaborador && perfilColaborador.foto]);
+
+  React.useEffect(() => {
+    setEspecialidadColaborador((perfilColaborador && perfilColaborador.especialidad) || "");
+  }, [perfilColaborador && perfilColaborador.especialidad]);
 
   async function guardarPerfil(e) {
     e.preventDefault();
@@ -3526,12 +3566,40 @@ function ConfigView({ config, esColaborador, perfilColaborador, onFotoColaborado
           { merge: true }
         )
       );
-      if (onFotoColaboradorActualizada) onFotoColaboradorActualizada(url);
+      if (onPerfilColaboradorActualizado) onPerfilColaboradorActualizado({ foto: url });
       marcarCloudinaryParaBorrar(anterior);
     } catch (err) {
       alert(err.message);
     }
     setSubiendoFotoColaborador(false);
+  }
+
+  // La especialidad del/de la colaborador/a (ej. "Pediatría") se usa para
+  // firmar las recetas que él/ella cree, en vez de la especialidad del/de
+  // la dueño/a del consultorio (ver RecetaForm y construirTextoReceta /
+  // imprimirReceta) — útil cuando el equipo tiene médicos/as de distintas
+  // especialidades.
+  async function guardarEspecialidadColaborador(e) {
+    e.preventDefault();
+    setGuardandoEspecialidadColaborador(true);
+    try {
+      await withTimeout(
+        db.collection("users").doc(user.uid).collection("meta").doc("perfil").set(
+          { especialidad: especialidadColaborador.trim() },
+          { merge: true }
+        )
+      );
+      await withTimeout(
+        db.collection("users").doc(window.__dataOwnerUid).collection("colaboradores").doc(user.uid).set(
+          { especialidad: especialidadColaborador.trim() },
+          { merge: true }
+        )
+      );
+      if (onPerfilColaboradorActualizado) onPerfilColaboradorActualizado({ especialidad: especialidadColaborador.trim() });
+    } catch (err) {
+      alert(err.message);
+    }
+    setGuardandoEspecialidadColaborador(false);
   }
 
   async function onActivarNotif() {
@@ -3649,6 +3717,14 @@ function ConfigView({ config, esColaborador, perfilColaborador, onFotoColaborado
           {archivoFotoColaboradorParaAjustar && (
             <AjustarFotoModal file={archivoFotoColaboradorParaAjustar} redondo onCancelar={() => setArchivoFotoColaboradorParaAjustar(null)} onListo={subirFotoColaboradorAjustada} />
           )}
+          <form onSubmit={guardarEspecialidadColaborador} className="mt-4 pt-4 border-t border-line dark:border-white/10">
+            <Field label="Tu especialidad (aparece en las recetas que firmes)">
+              <TextInput value={especialidadColaborador} onChange={(e) => setEspecialidadColaborador(e.target.value)} placeholder="Ej. Pediatría" />
+            </Field>
+            <PrimaryButton type="submit" disabled={guardandoEspecialidadColaborador}>
+              {guardandoEspecialidadColaborador ? "Guardando…" : "Guardar"}
+            </PrimaryButton>
+          </form>
         </Card>
       )}
 
@@ -4361,12 +4437,14 @@ function App() {
     setView(v);
   }
 
-  // Refleja al instante, en el avatar de "Mi perfil", la foto que un/a
-  // colaborador/a acaba de subir en Configuración — sin esto, se vería recién
-  // al volver a iniciar sesión (perfilColaborador se lee una sola vez al
-  // entrar, no con un listener en vivo).
-  function actualizarFotoColaboradorLocal(foto) {
-    dataOwnerEstado.setEstado((prev) => ({ ...prev, perfilColaborador: { ...(prev.perfilColaborador || {}), foto } }));
+  // Refleja al instante los cambios que un/a colaborador/a acaba de guardar
+  // en "Mi perfil" (foto, especialidad) — sin esto, se verían recién al
+  // volver a iniciar sesión (perfilColaborador se lee una sola vez al
+  // entrar, no con un listener en vivo). También se actualiza window, que
+  // es de donde RecetaForm toma el nombre/especialidad a firmar.
+  function actualizarPerfilColaboradorLocal(campos) {
+    window.__perfilColaborador = { ...(window.__perfilColaborador || {}), ...campos };
+    dataOwnerEstado.setEstado((prev) => ({ ...prev, perfilColaborador: { ...(prev.perfilColaborador || {}), ...campos } }));
   }
 
   return (
@@ -4399,7 +4477,7 @@ function App() {
           config={config}
           esColaborador={dataOwnerEstado.esColaborador}
           perfilColaborador={dataOwnerEstado.perfilColaborador}
-          onFotoColaboradorActualizada={actualizarFotoColaboradorLocal}
+          onPerfilColaboradorActualizado={actualizarPerfilColaboradorLocal}
           user={user}
           oscuro={oscuro}
           setOscuro={setOscuro}
