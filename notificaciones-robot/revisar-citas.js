@@ -443,6 +443,15 @@ async function procesarCuentaEliminada(ownerUid) {
   if (cloudinaryBorrarListo) {
     try {
       await procesarPendientesDeCloudinary(ownerUid);
+      // Se borra la carpeta COMPLETA de Cloudinary de este consultorio
+      // (logo, foto de perfil, y las fotos/exámenes de todos sus
+      // pacientes) directo aquí, en vez de depender de que el cliente
+      // haya alcanzado a encolar esa solicitud antes de marcar la cuenta
+      // como eliminada — así funciona igual de bien si quien la marca es
+      // el panel de administración (ver eliminarCuentaDesdeAdmin en
+      // index.html), que no tiene permiso para escribir en los datos de
+      // otra cuenta, como si la marca el propio dueño/a desde Configuración.
+      await borrarCarpetaDeCloudinary(`medicdata/${ownerUid}`);
     } catch (e) {
       console.error("   ❌ Error borrando archivos de Cloudinary de la cuenta eliminada:", e.message);
     }

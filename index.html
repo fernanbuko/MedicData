@@ -4187,6 +4187,31 @@ function PanelAdminView() {
     }
   }
 
+  // Igual que "Eliminar cuenta" en Configuración (ver eliminarCuentaCompleta),
+  // pero disparado por quien administra MedicData en vez de por el/la
+  // dueño/a — por ejemplo, para una cuenta de prueba o abandonada que ya
+  // nadie usa. Solo marca eliminada:true: el robot (con permisos de
+  // administrador, incluyendo el borrado de su carpeta de Cloudinary) hace
+  // el borrado real y definitivo en su próxima corrida.
+  async function eliminarCuentaDesdeAdmin(cuenta) {
+    const confirmado = await pedirConfirmacion(
+      `¿Eliminar "${cuenta.nombreConsultorio || cuenta.email || cuenta.id}" para siempre? Se borran TODOS sus pacientes, consultas, recetas, exámenes, citas y fotos — no se puede deshacer. El robot de recordatorios hace el borrado real en su próxima corrida (dentro de los próximos 30 minutos).`,
+      { textoConfirmar: "Continuar", peligro: true }
+    );
+    if (!confirmado) return;
+    const texto = await pedirTexto('Para confirmar, escribe "ELIMINAR" (en mayúsculas)', {
+      textoConfirmar: "Eliminar esta cuenta",
+      peligro: true,
+      placeholder: "ELIMINAR",
+    });
+    if (texto !== "ELIMINAR") return;
+    try {
+      await db.collection("cuentasRegistradas").doc(cuenta.id).set({ eliminada: true }, { merge: true });
+    } catch (e) {
+      alert("No se pudo marcar la cuenta para eliminar: " + e.message);
+    }
+  }
+
   return (
     <div>
       <div className="flex items-start justify-between gap-3 flex-wrap mb-1">
@@ -4249,10 +4274,19 @@ function PanelAdminView() {
                         {inactivaLargo && " ⚠"}
                       </div>
                     </div>
-                    <Badge color={c.bloqueada ? "#B14E1C" : "#2F7A4F"}>{c.bloqueada ? "Bloqueada" : "Activa"}</Badge>
-                    <SecondaryButton className="!px-3 !py-1.5 !text-xs" onClick={() => alternarBloqueo(c)}>
-                      {c.bloqueada ? "Desbloquear" : "Bloquear"}
-                    </SecondaryButton>
+                    {c.eliminada ? (
+                      <Badge color="#B14E1C">Eliminando…</Badge>
+                    ) : (
+                      <>
+                        <Badge color={c.bloqueada ? "#B14E1C" : "#2F7A4F"}>{c.bloqueada ? "Bloqueada" : "Activa"}</Badge>
+                        <SecondaryButton className="!px-3 !py-1.5 !text-xs" onClick={() => alternarBloqueo(c)}>
+                          {c.bloqueada ? "Desbloquear" : "Bloquear"}
+                        </SecondaryButton>
+                        <SecondaryButton className="!px-3 !py-1.5 !text-xs !text-warn" onClick={() => eliminarCuentaDesdeAdmin(c)}>
+                          Eliminar
+                        </SecondaryButton>
+                      </>
+                    )}
                   </div>
                 </Card>
                 {colaboradores.length > 0 && (
