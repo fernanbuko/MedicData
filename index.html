@@ -4274,19 +4274,21 @@ function PanelAdminView() {
                         {inactivaLargo && " ⚠"}
                       </div>
                     </div>
-                    {c.eliminada ? (
-                      <Badge color="#B14E1C">Eliminando…</Badge>
-                    ) : (
-                      <>
-                        <Badge color={c.bloqueada ? "#B14E1C" : "#2F7A4F"}>{c.bloqueada ? "Bloqueada" : "Activa"}</Badge>
-                        <SecondaryButton className="!px-3 !py-1.5 !text-xs" onClick={() => alternarBloqueo(c)}>
-                          {c.bloqueada ? "Desbloquear" : "Bloquear"}
-                        </SecondaryButton>
-                        <SecondaryButton className="!px-3 !py-1.5 !text-xs !text-warn" onClick={() => eliminarCuentaDesdeAdmin(c)}>
-                          Eliminar
-                        </SecondaryButton>
-                      </>
-                    )}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {c.eliminada ? (
+                        <Badge color="#B14E1C">Eliminando…</Badge>
+                      ) : (
+                        <>
+                          <Badge color={c.bloqueada ? "#B14E1C" : "#2F7A4F"}>{c.bloqueada ? "Bloqueada" : "Activa"}</Badge>
+                          <SecondaryButton className="!px-3 !py-1.5 !text-xs" onClick={() => alternarBloqueo(c)}>
+                            {c.bloqueada ? "Desbloquear" : "Bloquear"}
+                          </SecondaryButton>
+                          <SecondaryButton className="!px-3 !py-1.5 !text-xs !text-warn" onClick={() => eliminarCuentaDesdeAdmin(c)}>
+                            Eliminar
+                          </SecondaryButton>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </Card>
                 {colaboradores.length > 0 && (
